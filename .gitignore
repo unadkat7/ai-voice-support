@@ -1,4 +1,6 @@
 .venv/
+.python/
+.models/
 __pycache__/
 *.py[cod]
 .env
