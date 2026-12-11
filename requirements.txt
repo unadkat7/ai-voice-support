@@ -1,3 +1,5 @@
 sounddevice
 scipy
 faster-whisper
+google-genai
+python-dotenv
