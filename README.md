@@ -1,9 +1,9 @@
 # AI Voice Support
 
-The app records five seconds of mono microphone audio at 16 kHz, saves it to
-`input.wav`, plays it through the default speaker, transcribes it locally with
-Faster Whisper, and sends the text to Gemini for a short customer-support reply.
-Gemini TTS saves that reply as `output.wav` and plays it through the speaker.
+The app records five seconds of mono microphone audio at 16 kHz and saves it to
+`input.wav`. `voice_agent/pipeline.py` transcribes it locally with Faster Whisper,
+sends the text to Gemini for a short customer-support reply, and uses Gemini TTS
+to save that reply as `output.wav` and play it through the speaker.
 
 Copy `.env.example` to `.env` and replace the example value with your Gemini API
 key from Google AI Studio. Keep `.env` private; it is ignored by Git.
