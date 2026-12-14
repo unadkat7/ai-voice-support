@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>LiveKit room test</title>
+<h1>LiveKit room test</h1>
+<p>Start the local server, run setup_room.py, then paste its browser token here.</p>
+<label>Server <input id="server" value="ws://127.0.0.1:7880" size="32"></label><br>
+<label>Token <input id="token" type="password" size="65"></label><br>
+<button id="connect">Connect and publish microphone</button>
+<button id="disconnect" disabled>Disconnect</button>
+<p id="status">Disconnected</p>
+<div id="remote-audio"></div>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
+<script>
+  let room;
+  const status = document.getElementById('status');
+  const connect = document.getElementById('connect');
+  const disconnect = document.getElementById('disconnect');
+  connect.onclick = async () => {
+    connect.disabled = true;
+    try {
+      room = new LivekitClient.Room();
+      room.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === LivekitClient.Track.Kind.Audio) {
+          document.getElementById('remote-audio').appendChild(track.attach());
+        }
+      });
+      await room.connect(document.getElementById('server').value,
+                         document.getElementById('token').value);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      status.textContent = `Connected to ${room.name}; microphone published`;
+      disconnect.disabled = false;
+    } catch (error) {
+      status.textContent = `Connection failed: ${error.message}`;
+      if (room) await room.disconnect();
+      connect.disabled = false;
+    }
+  };
+  disconnect.onclick = async () => {
+    await room.disconnect();
+    status.textContent = 'Disconnected';
+    connect.disabled = false;
+    disconnect.disabled = true;
+  };
+</script>
+</html>

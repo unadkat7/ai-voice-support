@@ -1,66 +1,43 @@
 # AI Voice Support
 
-The app records five seconds of mono microphone audio at 16 kHz and saves it to
-`input.wav`. `voice_agent/pipeline.py` transcribes it locally with Faster Whisper,
-sends the text to Gemini for a short customer-support reply, and uses Gemini TTS
-to save that reply as `output.wav` and play it through the speaker.
+## Phase 1
 
-Copy `.env.example` to `.env` and replace the example value with your Gemini API
-key from Google AI Studio. Keep `.env` private; it is ignored by Git.
+`main.py` runs the original five-second microphone → Faster Whisper → Gemini
+LLM → Gemini TTS → speaker pipeline. Copy `.env.example` to `.env`, add a
+Gemini API key, and run `.\.python\python.exe main.py`.
 
-```powershell
-.\.python\python.exe main.py
-```
+## Phase 2: continuous voice groundwork
 
-The LLM receives the transcript as the user message and the customer-support
-instructions in `voice_agent/llm.py` as its system instruction. Gemini Flash-Lite
-TTS uses the same API key. To test speech synthesis by itself:
+- `voice_agent/streaming_audio.py`: 16 kHz mono PCM microphone frames, 20 ms each.
+- `voice_agent/vad.py`: Silero ONNX speech probabilities, using 32 ms windows.
+- `voice_agent/turns.py`: keeps 200 ms of audio before speech, starts after 160 ms
+  of detected speech, and ends after 640 ms of silence. A turn is capped at 30 s.
+- `voice_agent/turn_runner.py` and `voice_agent/live_turns.py`: capture and process
+  completed turns in separate asyncio tasks. New completed turns cancel the old
+  task. A coroutine can cancel promptly; blocking work will need an async provider
+  adapter or process-level cancellation in later steps.
 
-```powershell
-.\.python\python.exe -m voice_agent.tts "Hello! How can I help you today?"
-```
+These modules do not yet connect to STT, LLM, TTS, or a LiveKit agent. They can
+be tested independently with synthetic frames and an async processing callback.
 
-To transcribe an existing `input.wav` without recording again:
+## Self-hosted LiveKit room
 
-```powershell
-.\.python\python.exe -m voice_agent.stt
-```
-
-The first transcription downloads the model into `.models`. Later runs use the
-local copy.
-
-The project includes a local Python runtime in `.python` with the packages from
-`requirements.txt` installed. If you prefer your own Python installation, install
-the packages with `python -m pip install -r requirements.txt` and run `python main.py`.
-
-## Phase 2, Step 1: continuous microphone frames
-
-`voice_agent/streaming_audio.py` captures 16 kHz mono, signed 16-bit PCM in
-20 ms frames (320 samples or 640 bytes each). Its microphone callback runs on
-PortAudio's thread and hands frames to a bounded `asyncio.Queue` on the event
-loop. If processing falls behind, the oldest frame is dropped to avoid building
-up audio latency. This step captures frames only; VAD and turn detection come later.
-
-Test it independently for five seconds:
+The project uses the official LiveKit 1.14.0 Windows server binary under
+`.tools/livekit` and `livekit-api==2.0.1` for room creation and tokens. Start
+the server in one PowerShell terminal:
 
 ```powershell
-.\.python\python.exe experiments\step1_audio_frames.py --seconds 5
+.\.tools\livekit\livekit-server.exe --dev
 ```
 
-The script prints frame counts, audio level, dropped frames, and input overflows.
-
-## Phase 2, Step 2: voice activity detection
-
-`voice_agent/vad.py` feeds the 20 ms PCM frames into Silero's 32 ms ONNX windows.
-It normalizes 16-bit samples to float32, preserves the model's 64-sample audio
-context and recurrent state, and returns a speech probability for each window.
-The default threshold is 0.5. This detects speech only; turn endings are a later
-step. The local model and its provenance are in `voice_agent/models`.
-
-Test it independently by speaking and pausing during this command:
+In another terminal, create a room and obtain a local browser token:
 
 ```powershell
-.\.python\python.exe experiments\step2_vad.py --seconds 8
+.\.python\python.exe setup_room.py
+.\.python\python.exe -m http.server 8000 --directory browser_test
 ```
 
-The experiment prints speech probability, inference time, and capture drops.
+Open `http://127.0.0.1:8000`, paste the printed token, and connect. The minimal
+browser page publishes microphone audio into the room. There is no agent in the
+room yet; that is Phase 2 Step 6. Development mode uses `devkey` / `secret`
+locally and is unsuitable for an exposed server.
