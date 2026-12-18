@@ -41,3 +41,16 @@ In a third terminal, create a room and serve the minimal browser client:
 Open `http://127.0.0.1:8000`, paste the printed token, and connect. The browser publishes microphone audio and plays the agent's response. The first agent join can take a few seconds while local models load.
 
 The server's `devkey` / `secret` credentials and printed browser token are for local testing only. Gemini API usage is subject to Google free-tier quotas. Transcription runs after each speech turn and does not produce partial words while you speak. No RAG, tools, database, or dashboard is included.
+
+## Manual Phase 2 check
+
+Use headphones to prevent the speaker from feeding back into the microphone. Keep the server, agent, and browser server terminals open. In the browser, click **Connect and publish microphone** once and allow microphone access.
+
+1. Confirm the page says **microphone published** and **Other participants: 1**. The agent terminal should say `registered worker` and then `received job request`.
+2. Ask, “What can you help me with?” The transcript list should show your words, followed by the agent's reply. **Agent audio: subscribed** should appear and you should hear the reply.
+3. Ask a second question without clicking Connect again. This checks continuous capture and repeated turns.
+4. Say, “I have a question about an order,” pause briefly in the middle, then finish. Check that the transcript remains one sensible utterance. After a longer pause, the agent should respond.
+5. While the agent is speaking, start another question. Its speech should stop and it should answer the new question. Try speaking clearly for more than a quarter second.
+6. Ask, “My name is Sam.” Then ask, “What name did I just tell you?” The agent should answer Sam within the same room session. Disconnecting starts a new session.
+
+If **Other participants** stays at 0, check the server and agent terminals. If the transcript never shows your words, check browser microphone permission and Gemini errors in the agent terminal. If the transcript appears but you hear no reply, click **Enable agent audio** if it appears, then check device volume and Kokoro errors. The agent's first response can be slower while local speech components initialize. Performance measurement was deliberately left out of this phase.

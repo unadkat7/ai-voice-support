@@ -7,8 +7,13 @@
 <label>Server <input id="server" value="ws://127.0.0.1:7880" size="32"></label><br>
 <label>Token <input id="token" type="password" size="65"></label><br>
 <button id="connect">Connect and publish microphone</button>
+<button id="enable-audio" hidden>Enable agent audio</button>
 <button id="disconnect" disabled>Disconnect</button>
 <p id="status">Disconnected</p>
+<p id="participants">Other participants: 0</p>
+<p id="audio-status">Agent audio: waiting</p>
+<h2>Transcript</h2>
+<ol id="transcript"></ol>
 <div id="remote-audio"></div>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
 <script>
@@ -16,18 +21,52 @@
   const status = document.getElementById('status');
   const connect = document.getElementById('connect');
   const disconnect = document.getElementById('disconnect');
+  const enableAudio = document.getElementById('enable-audio');
+  const participants = document.getElementById('participants');
+  const audioStatus = document.getElementById('audio-status');
+  const transcript = document.getElementById('transcript');
+  const remoteAudio = document.getElementById('remote-audio');
+  const showParticipants = () => {
+    participants.textContent = `Other participants: ${room.remoteParticipants.size}`;
+  };
+  enableAudio.onclick = async () => {
+    await room.startAudio();
+    enableAudio.hidden = true;
+  };
   connect.onclick = async () => {
     connect.disabled = true;
     try {
       room = new LivekitClient.Room();
+      room.on(LivekitClient.RoomEvent.ParticipantConnected, showParticipants);
+      room.on(LivekitClient.RoomEvent.ParticipantDisconnected, showParticipants);
+      room.on(LivekitClient.RoomEvent.AudioPlaybackStatusChanged, () => {
+        enableAudio.hidden = room.canPlaybackAudio;
+      });
       room.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
         if (track.kind === LivekitClient.Track.Kind.Audio) {
-          document.getElementById('remote-audio').appendChild(track.attach());
+          remoteAudio.appendChild(track.attach());
+          audioStatus.textContent = 'Agent audio: subscribed';
+        }
+      });
+      room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
+        track.detach().forEach((element) => element.remove());
+        audioStatus.textContent = 'Agent audio: waiting';
+      });
+      room.registerTextStreamHandler('lk.transcription', async (reader, participant) => {
+        try {
+          const message = await reader.readAll();
+          if (reader.info.attributes?.['lk.transcription_final'] === 'false') return;
+          const item = document.createElement('li');
+          item.textContent = `${participant.identity}: ${message}`;
+          transcript.appendChild(item);
+        } catch (error) {
+          status.textContent = `Transcript error: ${error.message}`;
         }
       });
       await room.connect(document.getElementById('server').value,
                          document.getElementById('token').value);
       await room.localParticipant.setMicrophoneEnabled(true);
+      showParticipants();
       status.textContent = `Connected to ${room.name}; microphone published`;
       disconnect.disabled = false;
     } catch (error) {
@@ -39,6 +78,10 @@
   disconnect.onclick = async () => {
     await room.disconnect();
     status.textContent = 'Disconnected';
+    participants.textContent = 'Other participants: 0';
+    audioStatus.textContent = 'Agent audio: waiting';
+    enableAudio.hidden = true;
+    remoteAudio.replaceChildren();
     connect.disabled = false;
     disconnect.disabled = true;
   };
