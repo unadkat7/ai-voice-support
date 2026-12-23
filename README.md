@@ -35,7 +35,7 @@ In a third terminal, create a room and serve the minimal browser client:
 
 Open `http://127.0.0.1:8000`, paste the printed token, and connect. The browser publishes microphone audio and plays the agent's response. The first agent join can take a few seconds while local models load.
 
-The server's `devkey` / `secret` credentials and printed browser token are for local testing only. Gemini API usage is subject to Google free-tier quotas. Transcription runs after each speech turn and does not produce partial words while you speak. No RAG, tools, database, or dashboard is included.
+The server's `devkey` / `secret` credentials and printed browser token are for local testing only. Gemini API usage is subject to Google free-tier quotas. Transcription runs after each speech turn and does not produce partial words while you speak. The active voice pipeline does not yet use RAG or business tools. Step 3's local knowledge index is tested separately below.
 
 ## Manual Phase 2 check
 
@@ -92,3 +92,46 @@ Open the relevant Markdown file and locate the answer under its topic heading. T
 | What is my order's current location? | Not available in this static knowledge base; do not invent tracking details. | Company information; shipping |
 
 For later follow-up testing, ask about Nova One Pro, then ask, "How much storage does it have?" The catalog answer is 256 GB. Retrieving that answer using conversation history will be implemented and tested during RAG integration. Memory and barge-in can still be tested using the existing Phase 2 browser procedure above.
+
+## Phase 3, Step 3: local semantic retrieval
+
+This step searches the documents independently. The voice agent still uses the Phase 2 pipeline; connecting retrieved facts to Gemini is Step 4.
+
+### How it works
+
+1. `rag/embeddings.py` loads `sentence-transformers/all-MiniLM-L6-v2` on the CPU. It turns text into normalized 384-number vectors. Similar meanings tend to produce nearby vectors. The model is cached once per process, with downloaded files under `.models/embeddings/`.
+2. `rag/ingestion.py` reads the five Markdown documents and splits them by heading. Each chunk includes its document title and section heading. Long sections split at paragraph or sentence boundaries, with whitespace splitting only as a fallback. Actual tokenizer counts, including headings and special tokens, keep chunks within the model's input limit.
+3. Ingestion embeds the chunks in batches of eight and stores vectors alongside `text`, `source`, `section`, and `embedding_model` in Qdrant. Qdrant runs inside Python and persists to `data/qdrant/`; no Docker, paid API, or database server is needed.
+4. `rag/retrieval.py` embeds only the question and finds the three closest stored vectors using cosine similarity. Results include the original text and its source. Keep a `Retriever` instance open for repeated queries; the model and client are reused.
+
+Dependencies added: `sentence-transformers==6.3.0` and `qdrant-client==1.21.0`. Sentence Transformers brings PyTorch and Transformers; CPU execution and the small MiniLM model are used for this laptop. The first model download needs internet; cached inference and embedded storage run locally. No new API key is needed.
+
+References: [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [Qdrant Python local-mode documentation](https://github.com/qdrant/qdrant-client#local-mode).
+
+### Run and test independently (PowerShell)
+
+No LiveKit server, browser, Gemini request, or microphone is required for these checks.
+
+```powershell
+cd D:\ai-voice-support
+.\.python\python.exe -m pip install -r requirements.txt
+.\.python\python.exe -m rag.ingestion
+.\.python\python.exe -m rag.retrieval "How much storage does the Nova One Pro have?"
+.\.python\python.exe -m rag.retrieval "Can I return a product after ten days?"
+.\.python\python.exe -m rag.retrieval "Is a screen cracked by dropping the phone covered?"
+.\.python\python.exe -m rag.retrieval "Can I cancel after shipping?"
+```
+
+Inspect the returned sections for 256 GB, the 7-day return window, accidental-damage exclusions, and cancellation only before dispatch, respectively. These commands print evidence passages, not generated answers.
+
+Run ingestion again: the chunk count should stay the same for unchanged documents. Run retrieval in another command afterward: it should reuse the saved index. After editing or deleting a Markdown document, rerun ingestion to rebuild the collection. Ingestion reads and embeds first, then replaces the collection; an interruption during replacement can require rerunning ingestion. Do not run ingestion on every query.
+
+Embedded Qdrant allows only one process to open this storage directory at a time. Close any running retrieval process before rebuilding. If the index is missing, run ingestion first. The generated index and model downloads are ignored by Git.
+
+To explicitly test offline operation after the first successful model download, set `$env:HF_HUB_OFFLINE='1'` in the PowerShell terminal and rerun retrieval. A message about using the cached commit is expected. Restore normal download behavior with `Remove-Item Env:HF_HUB_OFFLINE` when needed.
+
+Verification on 2026-12-23: ingestion produced 28 chunks (maximum 237 tokens against the 256-token limit). Re-ingestion preserved the same 28 IDs. Independent retrieval found the expected evidence within the top three results for product storage, day-10 returns, accidental screen damage, shipped-order cancellation, refund timing, cable shipping charges, and warranty duration. Cached offline retrieval, invalid-input handling, missing-index guidance, and model reuse passed. `pip check` and Phase 1/2 imports passed. The voice source files were unchanged; a live microphone conversation was not repeated for this isolated retrieval step.
+
+### What this test does not establish
+
+Similarity scores are rankings, not probabilities that an answer is correct. Search can return loosely related passages for an unknown question. A broad question can need more context than three chunks, and a follow-up such as "How much storage does it have?" does not identify a product on its own. Conversation-aware retrieval and grounded answers with appropriate abstention belong to Step 4. This step does not change VAD, endpointing, memory, interruption handling, or audio playback.

@@ -8,3 +8,5 @@ numpy
 livekit-api==2.0.1
 livekit-agents[google,silero]==1.9.2
 kokoro-onnx==0.6.1
+sentence-transformers==6.3.0
+qdrant-client==1.21.0
