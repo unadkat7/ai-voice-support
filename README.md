@@ -6,14 +6,9 @@
 
 ## Phase 2: continuous voice agent
 
-The independent audio modules remain useful for inspecting each stage:
+The LiveKit agent uses room audio and LiveKit's own turn handling for the WebRTC session. It uses Gemini speech recognition, Gemini streaming LLM, local quantized Kokoro TTS, and Silero VAD. `voice_agent/vad.py` supplies the local Silero model path to the LiveKit plugin. It keeps the last 12 chat items in each room session. Speaking while it responds interrupts playback. Providers are constructed separately in `build_providers` in `voice_agent/livekit_agent.py` and can be swapped for other LiveKit-compatible adapters.
 
-- `voice_agent/streaming_audio.py`: 16 kHz mono PCM microphone frames, 20 ms each.
-- `voice_agent/vad.py`: Silero ONNX speech probabilities, using 32 ms windows.
-- `voice_agent/turns.py`: 200 ms before speech, 160 ms to start a turn, 640 ms of silence to end it, and a 30 s cap.
-- `voice_agent/turn_runner.py` and `voice_agent/live_turns.py`: process completed turns in cancellable asyncio tasks.
-
-The LiveKit agent uses room audio and LiveKit's own turn handling for the WebRTC session. It uses Gemini speech recognition, Gemini streaming LLM, local quantized Kokoro TTS, and Silero VAD. It keeps the last 12 chat items in each room session. Speaking while it responds interrupts playback. Providers are constructed separately in `build_session` in `voice_agent/livekit_agent.py` and can be swapped for other LiveKit-compatible adapters.
+The earlier standalone capture and turn-processing experiments have been removed. The Phase 1 baseline and the existing `.tools/livekit/probe.py` audio smoke test are retained. Run that smoke test with `.\.python\python.exe .tools/livekit/probe.py` while the LiveKit server and Python agent are running; it publishes generated speech and reports transcripts and returned audio. Browser testing is still needed to judge microphone quality and audible interruption behavior.
 
 ## Run locally
 
@@ -54,3 +49,46 @@ Use headphones to prevent the speaker from feeding back into the microphone. Kee
 6. Ask, “My name is Sam.” Then ask, “What name did I just tell you?” The agent should answer Sam within the same room session. Disconnecting starts a new session.
 
 If **Other participants** stays at 0, check the server and agent terminals. If the transcript never shows your words, check browser microphone permission and Gemini errors in the agent terminal. If the transcript appears but you hear no reply, click **Enable agent audio** if it appears, then check device volume and Kokoro errors. The agent's first response can be slower while local speech components initialize. Performance measurement was deliberately left out of this phase.
+
+## Phase 3, Step 2: NovaTech knowledge base
+
+NovaTech Electronics is a fictional consumer electronics retailer created for this learning project. Its products, prices, contacts, and policies are original demo content and are not real offers. The `.example` email and website addresses are deliberately non-operational. NovaTech has no affiliation with OnePlus.
+
+The knowledge base uses five static Markdown files:
+
+| File | Purpose |
+| --- | --- |
+| [company_info.md](knowledge_base/company_info.md) | Business scope, demo contact details, support hours, and the limits of a static support agent. |
+| [product_catalog.md](knowledge_base/product_catalog.md) | Seven fictional products with prices and a small set of specifications. |
+| [warranty_policy.md](knowledge_base/warranty_policy.md) | The 12-month warranty, exclusions, and repair process. |
+| [returns_and_refunds.md](knowledge_base/returns_and_refunds.md) | The 7-day return window, inspection, remedies, and refund stages. |
+| [shipping_and_orders.md](knowledge_base/shipping_and_orders.md) | Shipping charges, delivery estimates, and cancellation before dispatch. |
+
+Each document uses topic headings so a later ingestion script can split related facts into useful chunks. The future flow is STT -> retrieve document sections -> Gemini response with conversation history -> Kokoro speech. At this step the documents are **not yet connected to the voice agent**; spoken answers should not be treated as knowledge-base validation yet. No new dependencies are needed to read or maintain these files.
+
+### Reference attribution
+
+Reference pages were checked on 2026-12-23:
+
+- [OnePlus India warranty policy](https://www.oneplus.in/support/warranty-policy): accessible; reference for the general topics of defect coverage, exclusions, and claim evidence.
+- [OnePlus India terms of sales](https://www.oneplus.in/legal/terms-of-sales): accessible; reference for separating cancellation, warranty, and delivery topics. The page labels its own last update as July 2023.
+- [OnePlus India shopping help](https://www.oneplus.in/support/shopping-help/details): inaccessible through the browsing tool during this review; its contents were not used.
+
+These pages were background references, not a source of NovaTech's commercial promises. NovaTech's policy periods, refund stages, prices, and products are fictional choices. In particular, do not attribute the demo's 7-day return window or dispatch-based cancellation rule to OnePlus. No scraper, copied policy text, or automated ingestion service was added.
+
+### Check the documents independently
+
+Open the relevant Markdown file and locate the answer under its topic heading. These expected answers also provide simple test cases for the later retrieval step:
+
+| Question | Expected answer | Document |
+| --- | --- | --- |
+| What products do you sell? | Two phones, one tablet, earbuds, a watch, an adapter, and a cable. | Product catalog |
+| What is the warranty? | 12 months from delivery for manufacturing defects, for all seven catalog products. | Warranty |
+| Can I return a product after ten days? | Outside the 7-day standard return window; an eligible defect may still qualify for warranty service. | Returns; warranty |
+| How long does a return refund take? | Up to 3 business days for inspection after receipt, then up to 2 to initiate an approved refund, then another 5 to 7 for payment-provider credit. Pickup and transit are additional. | Returns |
+| Is a screen cracked by dropping the phone covered? | No; accidental damage is excluded. A paid estimate would require inspection. | Warranty |
+| Can I cancel after shipping? | No. An eligible return can be requested after delivery. | Shipping |
+| What does shipping cost for the INR 599 cable? | INR 99. Free shipping starts at an INR 1,999 product subtotal. | Shipping |
+| What is my order's current location? | Not available in this static knowledge base; do not invent tracking details. | Company information; shipping |
+
+For later follow-up testing, ask about Nova One Pro, then ask, "How much storage does it have?" The catalog answer is 256 GB. Retrieving that answer using conversation history will be implemented and tested during RAG integration. Memory and barge-in can still be tested using the existing Phase 2 browser procedure above.
